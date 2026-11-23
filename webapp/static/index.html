@@ -1,0 +1,296 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Contract Finder</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,600;1,6..72,400&family=Public+Sans:wght@400;600;700&family=IBM+Plex+Mono:wght@400;600&display=swap" />
+  <link rel="stylesheet" href="style.css" />
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+</head>
+<body>
+  <div id="setup-screen" class="setup-screen" hidden>
+    <div class="setup-card">
+      <h1>Welcome</h1>
+      <p>This tool finds government contracts that match your business, so you don't have to dig through SAM.gov yourself. Let's get it connected — it only takes a minute.</p>
+
+      <label class="field-label" for="setup-api-key">Your SAM.gov API Key</label>
+      <p class="field-help">Free to get. Go to <strong>sam.gov → Account Details → Get API Key</strong>, copy it, and paste it here.</p>
+      <input id="setup-api-key" type="password" placeholder="Paste your API key here" autocomplete="off" />
+
+      <button id="setup-save" class="btn btn-primary">Save & Get Started</button>
+      <p id="setup-error" class="error-text" hidden></p>
+    </div>
+  </div>
+
+  <div id="app" hidden>
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-mark">📋</span>
+        <span class="brand-name">Contract Finder</span>
+      </div>
+      <label for="profile-switch" class="switch-label">Work</label>
+      <select id="profile-switch" class="profile-switch"
+              aria-label="Which kind of work to show"></select>
+      <nav class="tabs">
+        <button class="tab-btn active" data-tab="dashboard">Home</button>
+        <button class="tab-btn" data-tab="opportunities">Contracts</button>
+        <button class="tab-btn" data-tab="packets">Bid Desk</button>
+        <button class="tab-btn" data-tab="drafts">Review Packets</button>
+        <button class="tab-btn" data-tab="settings">Settings</button>
+      </nav>
+    </header>
+
+    <main class="content">
+      <!-- DASHBOARD -->
+      <section id="tab-dashboard" class="tab-panel active">
+        <div class="hero-card">
+          <h1>Find contracts that match your business</h1>
+          <p>One click checks SAM.gov for new opportunities in your business categories.</p>
+          <button id="search-btn" class="btn btn-primary btn-large">Find new contracts</button>
+          <p id="search-status" class="status-text"></p>
+        </div>
+
+        <div id="summary-cards" class="summary-cards" hidden>
+          <div class="summary-card">
+            <div class="summary-number" id="summary-total">0</div>
+            <div class="summary-label">Total matches</div>
+          </div>
+          <div class="summary-card highlight">
+            <div class="summary-number" id="summary-new">0</div>
+            <div class="summary-label">New since last time</div>
+          </div>
+          <div class="summary-card">
+            <div class="summary-number" id="summary-drafts">0</div>
+            <div class="summary-label">Review packets created</div>
+          </div>
+        </div>
+
+        <div id="dashboard-preview"></div>
+      </section>
+
+      <!-- OPPORTUNITIES -->
+      <section id="tab-opportunities" class="tab-panel">
+        <h1>Contracts</h1>
+        <p class="muted">Best matches first. Click a card for details.</p>
+        <div id="opportunities-list" class="card-list"></div>
+        <p id="opportunities-empty" class="muted" hidden>No contracts found yet — go to Home and click "Find New Contracts".</p>
+      </section>
+
+      <!-- BID DESK -->
+      <section id="tab-packets" class="tab-panel">
+        <div id="packet-list-view">
+          <h1>Bid Desk</h1>
+          <p class="muted">Everything that can be prepared for you already has been. What's left is the part only you can do: decide to bid, set the price, sign it.</p>
+          <div id="factbank-banner" class="notice" hidden></div>
+          <section id="company-card" class="company-card" hidden>
+            <div class="company-card-head">
+              <h2 id="company-card-name"></h2>
+              <span class="muted" id="company-card-ids"></span>
+            </div>
+            <div id="company-card-body" class="company-facts"></div>
+          </section>
+          <div id="packets-list" class="card-list"></div>
+          <p id="packets-empty" class="muted" hidden>No bid packets yet. They're built automatically each morning for your best matches.</p>
+        </div>
+
+        <div id="packet-detail-view" hidden>
+          <button id="packet-back" class="btn btn-secondary btn-small">&larr; Back to Bid Desk</button>
+          <h1 id="packet-title"></h1>
+          <div id="packet-facts" class="packet-facts"></div>
+
+          <ol class="steps">
+            <li class="step" id="step-read">
+              <h2>Read it</h2>
+              <p class="field-help">The government's own documents. Everything you have to answer is in here.</p>
+              <div id="packet-attachments" class="attachment-list"></div>
+            </li>
+
+            <li class="step" id="step-go">
+              <h2>Go or no-go</h2>
+              <p class="field-help">Can you perform this work, at this place, by this date? Nothing else matters until this is a yes.</p>
+              <div id="packet-gates" hidden></div>
+              <div class="go-row">
+                <button id="packet-go" class="btn btn-primary btn-small">Yes — I'm bidding this</button>
+                <button id="packet-nogo" class="btn btn-secondary btn-small">No — not for us</button>
+                <span id="packet-go-state" class="muted"></span>
+              </div>
+            </li>
+
+            <li class="step" id="step-price">
+              <h2>Price it</h2>
+              <p class="field-help">Your rates are already here. Enter hours — the totals compute as you type. This stays your number; nothing is guessed.</p>
+              <table id="price-table" class="price-table">
+                <thead><tr><th>Labor category</th><th>Unit</th><th>Rate</th><th>Hours / Qty</th><th>Extended</th></tr></thead>
+                <tbody></tbody>
+                <tfoot><tr><th colspan="4">Total</th><th id="price-total">—</th></tr></tfoot>
+              </table>
+              <div class="row-actions">
+                <button id="price-add-row" class="btn btn-secondary btn-small">+ Add a line</button>
+                <button id="price-save" class="btn btn-primary btn-small">Save price sheet</button>
+                <span id="price-saved" class="muted"></span>
+              </div>
+            </li>
+
+            <li class="step" id="step-fill">
+              <h2>Fill in what's left</h2>
+              <p class="field-help">One box per blank, grouped by where it appears. Blank boxes stay blank — nothing is invented on your behalf.</p>
+              <div id="drafts-block" class="notice notice-warn" hidden>
+                <p id="drafts-count"></p>
+                <p class="field-help">Answers written for you from the notice and the PWS, each marked <code>[DRAFT — your review]</code>. Read them in the print view; when they say what you would say, approve them all at once and the markers come off.</p>
+                <div class="row-actions">
+                  <a id="drafts-read" class="btn btn-secondary btn-small" target="_blank" rel="noopener">Read the drafts</a>
+                  <button id="drafts-approve" class="btn btn-primary btn-small">Approve all drafts</button>
+                  <span id="drafts-state" class="muted"></span>
+                </div>
+              </div>
+              <p id="blanks-count" class="muted"></p>
+              <div id="blanks-form"></div>
+              <div class="row-actions">
+                <button id="blanks-save" class="btn btn-primary">Save answers</button>
+                <span id="blanks-saved" class="muted"></span>
+              </div>
+            </li>
+
+            <li class="step" id="step-send">
+              <h2>Send it</h2>
+              <p class="field-help">Addressed and written. Check the submission method against the solicitation before you send — that's the most common way a good quote gets thrown out.</p>
+              <div id="send-ready" class="notice" hidden></div>
+              <div class="row-actions">
+                <a id="print-view" class="btn btn-primary btn-small" target="_blank" rel="noopener">Print / Save as PDF</a>
+                <a id="email-open" class="btn btn-primary btn-small">Open in your mail app</a>
+                <button id="email-copy" class="btn btn-secondary btn-small">Copy email text</button>
+                <a id="proposal-download" class="btn btn-secondary btn-small" download>Download the file</a>
+                <span id="email-copied" class="muted"></span>
+              </div>
+              <p class="field-help">Order: save the PDF, open the email, attach the PDF, send. The email opens with every address, the subject and the body already in place.</p>
+              <textarea id="packet-email" class="email-box" rows="18" readonly></textarea>
+            </li>
+          </ol>
+        </div>
+      </section>
+
+      <!-- DRAFTS -->
+      <section id="tab-drafts" class="tab-panel">
+        <h1>Review Packets</h1>
+        <p class="muted">For your best matches, we put together everything you need to decide whether to bid — the full description, attachments, and a step-by-step checklist. Nothing gets submitted automatically; these are just for your review.</p>
+        <div id="drafts-list" class="card-list"></div>
+        <p id="drafts-empty" class="muted" hidden>No review packets yet. They show up automatically for great new matches.</p>
+      </section>
+
+      <!-- SETTINGS -->
+      <section id="tab-settings" class="tab-panel">
+        <h1>Settings</h1>
+
+        <div class="settings-card">
+          <h2>Your Business Categories</h2>
+          <p class="field-help">These are your NAICS codes — they tell us what kind of work to search for. Don't know yours? They're on your SAM.gov registration, or ask your accountant.</p>
+          <div id="naics-chips" class="chip-list"></div>
+          <div class="chip-input-row">
+            <input id="naics-input" type="text" placeholder="e.g. 541213" />
+            <button id="naics-add" class="btn btn-secondary">Add</button>
+          </div>
+        </div>
+
+        <div class="settings-card">
+          <h2>Your Certifications</h2>
+          <p class="field-help">Check anything you're certified for. Contracts reserved for certifications you don't hold are hidden automatically, so you don't waste time on ones you can't win.</p>
+          <div id="cert-checkboxes" class="checkbox-list"></div>
+          <label class="checkbox-row">
+            <input type="checkbox" id="show-ineligible" />
+            Show me those anyway (I'll double check eligibility myself)
+          </label>
+        </div>
+
+        <div class="settings-card">
+          <h2>Timing</h2>
+          <div class="field-row">
+            <label>Only show contracts due in the next
+              <input type="number" id="deadline-max" class="num-input" min="1" /> days
+            </label>
+          </div>
+          <div class="field-row">
+            <label>But skip anything due sooner than
+              <input type="number" id="deadline-min" class="num-input" min="0" /> days
+              (not enough time to prepare a bid)
+            </label>
+          </div>
+          <div class="field-row">
+            <label>How far back to search:
+              <input type="number" id="posted-days" class="num-input" min="1" /> days
+            </label>
+          </div>
+        </div>
+
+        <div class="settings-card">
+          <h2>Review Packets</h2>
+          <label class="checkbox-row">
+            <input type="checkbox" id="generate-drafts" />
+            Automatically create a review packet for great matches
+          </label>
+          <div class="field-row">
+            <label>Only for matches scoring at least
+              <input type="number" id="draft-min-score" class="num-input" min="0" /> out of ~9
+            </label>
+          </div>
+        </div>
+
+        <div class="settings-card">
+          <h2>Email Alerts</h2>
+          <label class="checkbox-row">
+            <input type="checkbox" id="send-email" />
+            Email me when new contracts are found
+          </label>
+          <div class="field-row">
+            <label>Send to:
+              <input type="email" id="notify-email" class="text-input" />
+            </label>
+          </div>
+
+          <div class="credential-row">
+            <span>Gmail address</span>
+            <input id="gmail-user" type="email" placeholder="you@gmail.com" />
+          </div>
+          <div class="credential-row">
+            <span>Gmail App Password</span>
+            <input id="gmail-app-password" type="password" placeholder="(unchanged)" />
+            <span id="gmail-status" class="status-badge"></span>
+          </div>
+          <p class="field-help">Not your regular Gmail password — create an <strong>App Password</strong> under Google Account → Security → 2-Step Verification → App Passwords.</p>
+        </div>
+
+        <div class="settings-card">
+          <h2>Your Company Details</h2>
+          <p class="field-help">Fills in proposal drafts — cover letter, offeror information, signature block. Anything left blank appears in the draft as an obvious blank rather than a guess, because these facts go on a federal submission.</p>
+          <div id="company-on-file" class="company-facts"></div>
+          <p class="field-help">Read from <code>company.toml</code>. Every packet and every response carries exactly this; edit that file to change it.</p>
+        </div>
+
+        <div class="settings-card">
+          <h2>SAM.gov Connection</h2>
+          <div class="credential-row">
+            <span>API Key</span>
+            <input id="sam-api-key" type="password" placeholder="(unchanged)" />
+            <span id="sam-status" class="status-badge"></span>
+          </div>
+        </div>
+
+        <button id="settings-save" class="btn btn-primary btn-large">Save Settings</button>
+        <p id="settings-status" class="status-text"></p>
+      </section>
+    </main>
+  </div>
+
+  <!-- DETAIL MODAL (shared for opportunities & drafts) -->
+  <div id="modal-backdrop" class="modal-backdrop" hidden>
+    <div class="modal">
+      <button id="modal-close" class="modal-close">✕</button>
+      <div id="modal-body"></div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

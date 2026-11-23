@@ -1,0 +1,105 @@
+# Filled placeholder used by tests. Not a real company.
+[shared]
+active_profiles  = ["services"]
+signatory_name   = "Alex Rivera"
+signatory_title  = "Owner / Managing Member"
+phone            = "(555) 555-0100"
+phone_alt        = "(555) 555-0101"
+email            = "owner@example.com"
+sam_registration_expires = "2027-12-31"
+accounting_system        = "QuickBooks Online"
+accounting_system_review = "No Government adequacy review has been performed."
+secondary_contact_name   = "Casey Morgan"
+secondary_contact_title  = "Enrolled Agent"
+secondary_contact_phone  = "(555) 000-0000"
+secondary_contact_email  = "specialist@example.com"
+
+[services]
+legal_name = "Example Services LLC"
+uei        = "ABCDEFGHIJKL"
+cage       = "1EX2A"
+address    = "123 Main Street, Austin, TX 78701"
+past_performance_note = "Example Services LLC has no federal past performance to report."
+capability_statement  = "Example Services LLC provides financial management, analysis, and administrative support services."
+capability_statement_construction = "Roofing through our in-house general contractor."
+packet_naics = [
+  "541211", "541213", "541219", "541611", "541612", "541613",
+  "541614", "541618", "541690", "541990",
+  "236220", "236118",
+  "238110", "238120", "238130", "238140", "238160", "238170", "238190",
+  "238210", "238220", "238290", "238310", "238320", "238330", "238350",
+  "238390", "238910", "238990",
+  "811310",
+]
+packet_psc_prefixes = ["R", "B", "Y", "Z"]
+
+[[services.affiliations]]
+name    = "Horizon Evaluation"
+what    = "Third-party program evaluation"
+cite_as = "affiliation and teaming resource"
+
+[[services.personnel]]
+name   = "Alex Rivera"
+role   = "Principal"
+brings = "Financial management and software engineering training."
+
+[[services.personnel]]
+name   = "Jordan Hale"
+role   = "Industrial lead"
+brings = "Industrial operations experience."
+
+[[services.personnel]]
+name   = "Casey Morgan"
+role   = "Tax specialist"
+brings = "Enrolled Agent (IRS, Circular 230). Not a CPA — cannot sign attest or audit opinions."
+
+[[services.personnel]]
+name   = "Morgan Patel"
+role   = "General contractor"
+brings = "In-house general contracting and specialty trades."
+
+[[services.credentials]]
+kind       = "ea"
+holder     = "Casey Morgan"
+identifier = ""
+expires    = ""
+
+[[services.past_performance]]
+customer  = "Horizon Holdings, Inc."
+contract  = ""
+role      = "Prime / direct contractor"
+share_pct = "100"
+value     = "not disclosed"
+period    = "2024-2025"
+scope     = "Investor reporting."
+ref_name  = "J. Smith"
+ref_phone = "202-555-0101"
+ref_email = "j@example.com"
+
+[[services.rate_card]]
+category  = "Senior Analyst"
+unit      = "hr"
+rate      = "145.00"
+
+[industrial]
+legal_name = "Example Services LLC"
+uei        = "ABCDEFGHIJKL"
+cage       = "1EX2A"
+address    = "123 Main Street, Austin, TX 78701"
+past_performance_note = "Example Services LLC has no federal past performance to report."
+capability_statement  = """Example Services LLC performs industrial and environmental work through an in-house industrial lane. Capability is cited as in-house resources, not as this entity's own federal contract history."""
+
+[[industrial.past_performance]]
+customer  = ""
+contract  = ""
+value     = ""
+period    = ""
+scope     = ""
+ref_name  = ""
+ref_phone = ""
+ref_email = ""
+
+[[industrial.rate_card]]
+category  = ""
+unit      = "hr"
+rate      = ""
