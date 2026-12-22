@@ -6,7 +6,7 @@ This repository is a portfolio copy of a production internal tool. It is meant t
 
 ## What it does
 
-- **Pulls live opportunities** from `api.sam.gov` for each NAICS code on a business profile (solicitations, combined synopsis/solicitations, presolicitations, and sources sought).
+- **Pulls live opportunities** from `api.sam.gov` for each NAICS code on a business profile (solicitations, combined synopsis/solicitations, presolicitations, and sources sought). If `SAM_API_KEY` is not set, the same search reads SAM.gov's public Contract Opportunities CSV extract, which needs no key.
 - **Scores and ranks** notices with a transparent heuristic: set-aside fit, deadline window, priority Product Service Codes, title keywords, and place of performance. The score is a triage aid, not a bid decision.
 - **Filters eligibility.** Set-asides the business does not hold (8(a), HUBZone, SDVOSB, WOSB unless certified, and so on) are hidden by default. Supply buys, expired notices, and award/justification postings are dropped. Sources Sought notices are not treated as solicitations.
 - **Builds proposal packets from one fact bank.** UEI, CAGE, signatory, insurance, past performance, credentials, and labor rates live in `company.toml`. Each packet is a folder with a checklist, a draft proposal or capability statement, a price sheet seeded from the rate card, a cover email addressed to the contracting officer, and the solicitation's own attachments.
@@ -57,10 +57,12 @@ pip install -r requirements.txt -r webapp/requirements.txt
 cp company.example.toml company.toml   # gitignored; never commit a filled copy
 # Edit company.toml with your legal name, UEI, CAGE, signatory, and the rest.
 
-export SAM_API_KEY="your-key-here"     # sam.gov → Account Details → Get API Key
+export SAM_API_KEY="your-key-here"     # optional; sam.gov → Account Details → Get API Key
 ```
 
 If a key has ever been pasted into a chat or committed, rotate it before using it here.
+
+A key is optional. Without one, `find_opportunities.py` downloads the public Contract Opportunities CSV from SAM.gov and ranks that extract. The API is still preferred when a key is present, because it can also fetch attachment links.
 
 Optional, for the email digest:
 
@@ -82,6 +84,7 @@ python3 company.py --profile services
 ```bash
 # Search (prints the top 2; write the full ranking with --csv)
 python3 find_opportunities.py --profile services --no-email
+# Same search with no API key: omit SAM_API_KEY and the public CSV extract is used.
 
 # Build up to two new packets from the ranked list
 python3 find_opportunities.py --profile services --batch 2

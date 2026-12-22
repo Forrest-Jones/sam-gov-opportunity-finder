@@ -28,10 +28,12 @@ mile stays manual by design.
 SETUP
 -----
 1. pip install -r requirements.txt
-2. export SAM_API_KEY="your-key-here"
+2. (optional) export SAM_API_KEY="your-key-here"
    Get one at sam.gov -> Account Details -> Get API Key (free, 1,000
    calls/day). If a key has ever been pasted into a chat, rotate it in
    your SAM.gov account before using it here.
+   Without a key the search uses SAM.gov's public Contract Opportunities
+   CSV extract, which needs no account.
 3. (optional, for email digests) export GMAIL_USER and GMAIL_APP_PASSWORD
    — see README for how to create a Gmail App Password.
 4. python3 find_opportunities.py
@@ -60,6 +62,7 @@ OPTIONS
   --always-email        Send the digest even when nothing is new (daily run)
   --no-email            Never send an email, even if GMAIL_APP_PASSWORD is set
   --to EMAIL            Digest recipient (default: $GMAIL_USER if set)
+  --digest PATH         Write the ranked digest to a markdown file
 
 OUTPUT
 ------
@@ -86,6 +89,26 @@ from datetime import date, datetime, timedelta, timezone
 import requests
 
 API_URL = "https://api.sam.gov/opportunities/v2/search"
+
+# Public daily extract. No API key. The sam.gov URL redirects to
+# falextracts.s3.amazonaws.com. Used when SAM_API_KEY is missing so a
+# scheduled run can still rank live notices.
+CSV_EXTRACT_URL = (
+    "https://sam.gov/api/prod/fileextractservices/v1/api/download/"
+    "Contract%20Opportunities/datagov/ContractOpportunitiesFullCSV.csv"
+    "?privacy=Public"
+)
+CSV_CACHE_PATH = os.path.join(".cache", "ContractOpportunitiesFullCSV.csv")
+
+# CSV Type labels that match the API ptype filter o,k,p,r.
+CSV_SEARCH_TYPES = frozenset({
+    "solicitation",
+    "combined synopsis/solicitation",
+    "presolicitation",
+    "sources sought",
+})
+
+_CSV_ROWS = None
 
 # Every NAICS code in this entity's SAM.gov registration (CAGE 1EX2A),
 # assembled from the registration audit's four events.
@@ -588,6 +611,177 @@ def fetch(naics_code, posted_from, posted_to, api_key, limit, max_retries):
     return results
 
 
+def csv_extract_path():
+    return os.environ.get("SAM_CSV_PATH") or CSV_CACHE_PATH
+
+
+def ensure_csv_extract(path=None, max_retries=4):
+    """Download the public Contract Opportunities CSV if it is not already
+    on disk. Returns the path. Raises SamApiError if every attempt fails."""
+    path = path or csv_extract_path()
+    if os.path.isfile(path) and os.path.getsize(path) > 0:
+        return path
+    directory = os.path.dirname(path)
+    if directory:
+        os.makedirs(directory, exist_ok=True)
+    tmp_path = path + ".part"
+    attempts = max(int(max_retries or 1), 1)
+    last_error = None
+    for attempt in range(1, attempts + 1):
+        try:
+            with requests.get(CSV_EXTRACT_URL, stream=True, timeout=120) as resp:
+                resp.raise_for_status()
+                with open(tmp_path, "wb") as out:
+                    for chunk in resp.iter_content(chunk_size=1024 * 256):
+                        if chunk:
+                            out.write(chunk)
+            os.replace(tmp_path, path)
+            return path
+        except (requests.exceptions.RequestException, OSError) as e:
+            last_error = e
+            if os.path.exists(tmp_path):
+                try:
+                    os.remove(tmp_path)
+                except OSError:
+                    pass
+            if attempt == attempts:
+                break
+            wait = retry_after_seconds(None, attempt)
+            print(
+                f"  [CSV extract download failed, retry {attempt}/{attempts} "
+                f"in {wait}s: {redact_secrets(e)}]",
+                file=sys.stderr,
+            )
+            time.sleep(wait)
+    raise SamApiError(
+        "Could not download the public SAM.gov Contract Opportunities CSV. "
+        f"{redact_secrets(last_error)}"
+    )
+
+
+def parse_posted_day(raw):
+    """Calendar day from a CSV PostedDate or an API postedDate, or None."""
+    text = (raw or "").strip()
+    if not text:
+        return None
+    try:
+        return date.fromisoformat(text[:10])
+    except ValueError:
+        pass
+    for fmt in ("%m/%d/%Y", "%m/%d/%y"):
+        try:
+            return datetime.strptime(text[:10], fmt).date()
+        except ValueError:
+            continue
+    return None
+
+
+def csv_row_to_opp(row):
+    """Map one public-extract row onto the opportunity dict the API returns.
+
+    Scoring, filters, and packet builders all read the API field names, so
+    the CSV path has to speak that shape. The extract stores the description
+    as text rather than a noticedesc URL.
+    """
+    notice_id = (row.get("NoticeId") or "").strip()
+    # Place of performance is often blank on the extract. The office city
+    # and state are a weaker signal, but they beat showing "-, -" and they
+    # let the home-state bonus fire when the buying office is local.
+    city = (row.get("PopCity") or row.get("City") or "").strip()
+    state = (row.get("PopState") or row.get("State") or "").strip()
+    description = (row.get("Description") or "").strip()
+    link = (row.get("Link") or "").strip()
+    if not link and notice_id:
+        link = f"https://sam.gov/opp/{notice_id}/view"
+    set_aside = (row.get("SetASide") or "").strip()
+    return {
+        "noticeId": notice_id,
+        "title": (row.get("Title") or "").strip(),
+        "solicitationNumber": (row.get("Sol#") or "").strip(),
+        "type": (row.get("Type") or "").strip(),
+        "baseType": (row.get("BaseType") or "").strip(),
+        "naicsCode": (row.get("NaicsCode") or "").strip(),
+        "classificationCode": (row.get("ClassificationCode") or "").strip(),
+        "typeOfSetAsideDescription": set_aside or None,
+        "typeOfSetAside": (row.get("SetASideCode") or "").strip() or None,
+        "responseDeadLine": (row.get("ResponseDeadLine") or "").strip() or None,
+        "postedDate": (row.get("PostedDate") or "").strip(),
+        "uiLink": link,
+        "description": description or None,
+        "resourceLinks": [],
+        "placeOfPerformance": {
+            "city": {"name": city} if city else {},
+            "state": {"code": state} if state else {},
+            "streetAddress": (row.get("PopStreetAddress") or "").strip(),
+            "zip": (row.get("PopZip") or "").strip(),
+            "country": {"code": (row.get("PopCountry") or "").strip()},
+        },
+        "fullParentPathName": (row.get("Department/Ind.Agency") or "").strip(),
+    }
+
+
+def load_csv_opportunities(path=None, max_retries=4):
+    """All searchable notices from the public extract, cached for this process."""
+    global _CSV_ROWS
+    if _CSV_ROWS is not None:
+        return _CSV_ROWS
+    path = ensure_csv_extract(path=path, max_retries=max_retries)
+    rows = []
+    with open(path, newline="", encoding="utf-8-sig", errors="replace") as handle:
+        reader = csv.DictReader(handle)
+        for raw in reader:
+            opp = csv_row_to_opp(raw)
+            if not opp.get("noticeId"):
+                continue
+            kind = (opp.get("type") or opp.get("baseType") or "").strip().lower()
+            if kind not in CSV_SEARCH_TYPES:
+                continue
+            rows.append(opp)
+    _CSV_ROWS = rows
+    return rows
+
+
+def collapse_duplicate_solicitations(opps_by_id):
+    """Keep one notice per solicitation number + title.
+
+    SAM.gov posts amendments as new notice ids. Ranking both puts the same
+    job in first and second place. Notices with no solicitation number stay
+    distinct, keyed by notice id.
+    """
+    kept = {}
+    for opp in opps_by_id.values():
+        sol = (opp.get("solicitationNumber") or "").strip().lower()
+        title = (opp.get("title") or "").strip().lower()
+        key = (sol, title) if sol else ("id", opp.get("noticeId"))
+        previous = kept.get(key)
+        if previous is None:
+            kept[key] = opp
+            continue
+        prev_posted = parse_posted_day(previous.get("postedDate")) or date.min
+        new_posted = parse_posted_day(opp.get("postedDate")) or date.min
+        if new_posted >= prev_posted:
+            kept[key] = opp
+    return {opp.get("noticeId"): opp for opp in kept.values() if opp.get("noticeId")}
+
+
+def fetch_from_csv(naics_code, posted_from, posted_to, max_retries=4):
+    """Notices for one NAICS code from the public extract, posted in range."""
+    start = parse_posted_day(posted_from)
+    end = parse_posted_day(posted_to)
+    wanted = str(naics_code or "").strip()
+    matches = []
+    for opp in load_csv_opportunities(max_retries=max_retries):
+        if str(opp.get("naicsCode") or "").strip() != wanted:
+            continue
+        posted = parse_posted_day(opp.get("postedDate"))
+        if start and posted and posted < start:
+            continue
+        if end and posted and posted > end:
+            continue
+        matches.append(opp)
+    return matches
+
+
 def days_until_deadline(opp):
     """Days from today until the response deadline, or None when the notice
     has no parseable deadline (common on sources-sought notices)."""
@@ -879,9 +1073,18 @@ def fetch_description(opp, api_key, max_retries=4):
     """Best-effort full-text description fetch. The v2 search response
     only gives a URL to the v1 noticedesc endpoint. A rejected key is
     raised; a single notice whose text will not download returns None
-    so the rest of the run continues."""
-    url = opp.get("description")
+    so the rest of the run continues.
+
+    The public CSV extract already carries the description as text. That
+    text is returned as-is, including when no API key is configured.
+    """
+    raw = opp.get("description")
+    if raw and not str(raw).startswith("http"):
+        return str(raw)
+    url = raw
     if not url or not str(url).startswith("http"):
+        return None
+    if not api_key:
         return None
     try:
         resp = request_with_retry({"api_key": api_key}, max_retries, url=url)
@@ -1132,6 +1335,53 @@ def send_email_digest(new_ones, to_addr, from_addr, app_password,
     print(f"Emailed digest to {to_addr}", file=sys.stderr)
 
 
+def write_digest_file(path, ranked, result, profile_label, top_n, source_note):
+    """A markdown digest a scheduled run can commit or attach to the job."""
+    directory = os.path.dirname(path)
+    if directory:
+        os.makedirs(directory, exist_ok=True)
+    shown = daily_shortlist(ranked, top_n)
+    descriptions = result.get("descriptions") or {}
+    lines = [
+        f"# SAM.gov daily search — {profile_label}",
+        "",
+        f"- Date: {date.today().isoformat()}",
+        f"- Source: {source_note}",
+        f"- Ranked notices: {len(ranked)}",
+        f"- New since last run: {len(result.get('new_ones') or [])}",
+        f"- Email sent: {'yes' if result.get('emailed') else 'no'}",
+        "",
+        f"## Top {len(shown)}",
+        "",
+    ]
+    if not shown:
+        lines.append("No notices matched this profile today.")
+        lines.append("")
+    for pts, reasons, opp in shown:
+        pop = opp.get("placeOfPerformance") or {}
+        city = (pop.get("city") or {}).get("name") or "-"
+        state = (pop.get("state") or {}).get("code") or "-"
+        lines += [
+            f"### [{pts}] {opp.get('title')}",
+            "",
+            f"- Type: {notice_type(opp) or 'not stated'}",
+            f"- NAICS: {opp.get('naicsCode')}  PSC: {opp.get('classificationCode')}",
+            f"- Set-aside: {opp.get('typeOfSetAsideDescription') or 'none (full & open)'}",
+            f"- Place: {city}, {state}",
+            f"- Deadline: {(opp.get('responseDeadLine') or '-')[:10]}",
+            f"- Score notes: {reasons or 'no heuristic matches'}",
+            f"- Link: {opp.get('uiLink') or '-'}",
+            "",
+        ]
+        text = descriptions.get(opp.get("noticeId"))
+        if text:
+            snippet = re.sub(r"\s+", " ", str(text)).strip()[:400]
+            lines += [snippet, ""]
+    with open(path, "w", encoding="utf-8") as handle:
+        handle.write("\n".join(lines).rstrip() + "\n")
+    return path
+
+
 def run_search(cfg, api_key, log=lambda msg: print(msg, file=sys.stderr)):
     """Runs the full pipeline (fetch -> filter -> score -> rank -> diff ->
     draft -> email) from a plain config dict, so both the CLI and the web
@@ -1146,20 +1396,38 @@ def run_search(cfg, api_key, log=lambda msg: print(msg, file=sys.stderr)):
     """
     posted_to = date.today()
     posted_from = posted_to - timedelta(days=cfg["posted_days"])
+    posted_from_s = posted_from.strftime("%m/%d/%Y")
+    posted_to_s = posted_to.strftime("%m/%d/%Y")
+
+    if not api_key:
+        log("SAM_API_KEY is not set — searching the public SAM.gov "
+            "Contract Opportunities CSV extract.")
+        load_csv_opportunities(max_retries=cfg.get("max_retries") or 4)
 
     all_opps = {}
     for code in cfg["naics_codes"]:
         log(f"Querying NAICS {code}...")
-        batch = fetch(
-            code,
-            posted_from.strftime("%m/%d/%Y"),
-            posted_to.strftime("%m/%d/%Y"),
-            api_key,
-            cfg["limit"],
-            cfg["max_retries"],
-        )
+        if api_key:
+            batch = fetch(
+                code,
+                posted_from_s,
+                posted_to_s,
+                api_key,
+                cfg["limit"],
+                cfg["max_retries"],
+            )
+        else:
+            batch = fetch_from_csv(
+                code, posted_from_s, posted_to_s, cfg.get("max_retries") or 4)
         for opp in batch:
-            all_opps[opp.get("noticeId")] = opp  # dedupe across codes
+            nid = opp.get("noticeId")
+            if nid:
+                all_opps[nid] = opp  # dedupe across codes
+
+    # Amendments and re-posts of the same solicitation arrive as separate
+    # notice ids. Keep the latest posting so the daily top two are two
+    # different jobs, not the same IFB listed twice.
+    all_opps = collapse_duplicate_solicitations(all_opps)
 
     held_certs = cfg["held_certs"]
 
@@ -1282,6 +1550,8 @@ def run_search(cfg, api_key, log=lambda msg: print(msg, file=sys.stderr)):
             descriptions=descriptions,
         )
         emailed = True
+    elif cfg["send_email"] and worth_sending and not have_creds:
+        log("Email digest skipped: GMAIL_USER / GMAIL_APP_PASSWORD are not set.")
 
     return {
         "ranked": ranked,
@@ -1305,7 +1575,7 @@ def keyed_session(api_key):
     original_get = session.get
 
     def keyed_get(url, **kw):
-        if "api_key=" not in url:
+        if api_key and "api_key=" not in url:
             url += ("&" if "?" in url else "?") + "api_key=" + api_key
         return original_get(url, **kw)
 
@@ -1316,7 +1586,13 @@ def keyed_session(api_key):
 def fetch_notice(notice_id, api_key, max_retries=4):
     """One notice by id, or None. The search endpoint takes a noticeid
     filter but still insists on a posted-date window, so the widest one
-    it allows is used."""
+    it allows is used. Without an API key the public CSV extract is
+    searched instead."""
+    if not api_key:
+        for opp in load_csv_opportunities(max_retries=max_retries):
+            if opp.get("noticeId") == notice_id:
+                return opp
+        return None
     today = date.today()
     params = {
         "api_key": api_key,
@@ -1526,11 +1802,14 @@ def main():
     ap.add_argument("--no-identity-check", action="store_true",
                     help="search even with no legal identity on file (for testing)")
     ap.add_argument("--to", type=str, default=DEFAULT_TO_EMAIL)
+    ap.add_argument("--digest", type=str, default=None,
+                    help="write the ranked digest to this markdown file")
     args = ap.parse_args()
 
-    api_key = os.environ.get("SAM_API_KEY")
+    api_key = os.environ.get("SAM_API_KEY") or None
     if not api_key:
-        sys.exit('Set SAM_API_KEY first: export SAM_API_KEY="your-key-here"')
+        print("SAM_API_KEY is not set — using the public SAM.gov "
+              "Contract Opportunities CSV extract.", file=sys.stderr)
 
     from_addr = os.environ.get("GMAIL_USER")
     app_password = os.environ.get("GMAIL_APP_PASSWORD")
@@ -1571,13 +1850,15 @@ def main():
         blocking = [f for f in required
                     if f in ("legal business name", "UEI (12 chars, from SAM.gov)", "CAGE code")]
         if blocking:
-            print(f"  skipping {args.profile}: no legal identity on file "
+            print(f"  {args.profile}: no legal identity on file "
                   f"({', '.join(blocking)}).", file=sys.stderr)
-            print("  Nothing found under this profile could be submitted by anyone, so"
-                  " no search and no email.", file=sys.stderr)
-            print(f"  Fill it in company.toml under [{args.profile}] and this resumes"
-                  " on the next run.", file=sys.stderr)
-            return
+            print("  Search still runs so open notices are visible. Packet build is"
+                  " skipped until company.toml has the legal name, UEI, and CAGE.",
+                  file=sys.stderr)
+            print(f"  Fill it in company.toml under [{args.profile}] to build packets.",
+                  file=sys.stderr)
+            args.batch = 0
+            args.notice = []
 
     if args.notice:
         packets_root = args.packets_dir or os.path.join("packets", args.profile)
@@ -1678,6 +1959,16 @@ def main():
         f"(tracked in {cfg['db_path']})",
         file=sys.stderr,
     )
+
+    if args.digest:
+        source_note = (
+            "SAM.gov opportunities API"
+            if api_key else
+            "public SAM.gov Contract Opportunities CSV extract (no API key)"
+        )
+        write_digest_file(
+            args.digest, ranked, result, profile["label"], top_n, source_note)
+        print(f"Wrote {args.digest}", file=sys.stderr)
 
     if args.batch:
         packets_root = args.packets_dir or os.path.join("packets", args.profile)

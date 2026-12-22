@@ -33,21 +33,18 @@
 
   async function checkSetup() {
     const status = await api("/api/status");
-    if (!status.sam_api_key_set) {
-      $("setup-screen").hidden = false;
-      $("app").hidden = true;
-    } else {
-      $("setup-screen").hidden = true;
-      $("app").hidden = false;
-      initApp();
-    }
+    // A key is optional: without one the search uses the public CSV extract.
+    $("setup-screen").hidden = true;
+    $("app").hidden = false;
+    initApp();
   }
 
   $("setup-save").addEventListener("click", async () => {
     const key = $("setup-api-key").value.trim();
     if (!key) {
-      $("setup-error").textContent = "Please paste your API key first.";
-      $("setup-error").hidden = false;
+      $("setup-screen").hidden = true;
+      $("app").hidden = false;
+      initApp();
       return;
     }
     $("setup-save").disabled = true;
@@ -902,7 +899,7 @@
 
   function renderCredentialStatus() {
     api("/api/status").then((status) => {
-      $("sam-status").textContent = status.sam_api_key_set ? "✓ Connected" : "Not set";
+      $("sam-status").textContent = status.sam_api_key_set ? "✓ Connected" : "Public CSV (no key)";
       $("sam-status").className = "status-badge " + (status.sam_api_key_set ? "ok" : "missing");
       $("gmail-status").textContent = status.gmail_configured ? "✓ Connected" : "Not set";
       $("gmail-status").className = "status-badge " + (status.gmail_configured ? "ok" : "missing");

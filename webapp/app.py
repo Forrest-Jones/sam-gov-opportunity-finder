@@ -417,9 +417,7 @@ def api_save_settings():
 
 @app.route("/api/search", methods=["POST"])
 def api_search():
-    api_key = os.environ.get("SAM_API_KEY")
-    if not api_key:
-        return jsonify({"ok": False, "error": "no_api_key"}), 400
+    api_key = os.environ.get("SAM_API_KEY") or None
 
     profile = requested_profile()
     settings = load_settings(profile)

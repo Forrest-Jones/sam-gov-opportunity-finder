@@ -110,8 +110,11 @@ allowance.
 The deployed web app only searches when you click the button. For a daily
 automatic search with an email digest, the existing GitHub Actions
 workflow (`.github/workflows/daily-search.yml`) already does that and is
-independent of any deployment — add `SAM_API_KEY`, `GMAIL_USER`, and
-`GMAIL_APP_PASSWORD` as repository secrets to turn it on.
+independent of any deployment. `SAM_API_KEY` is optional: without it the
+job uses the public Contract Opportunities CSV extract. Add `GMAIL_USER`
+and `GMAIL_APP_PASSWORD` as repository secrets if you want the digest
+emailed; if those secrets are missing the job still succeeds and writes
+the digest to the Actions summary and to `digests/`.
 
 ## Local use is still there
 
