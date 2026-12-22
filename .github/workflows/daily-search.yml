@@ -74,6 +74,23 @@ jobs:
       - run: pip install -r requirements.txt
         if: steps.gate.outputs.skip != 'true'
 
+      # SAM_API_KEY is optional. When the repository secret is missing the
+      # search reads SAM.gov's public Contract Opportunities CSV extract.
+      # Download it once so both profiles share the same file.
+      - name: Download the public CSV extract when no API key is set
+        if: steps.gate.outputs.skip != 'true'
+        env:
+          SAM_API_KEY: ${{ secrets.SAM_API_KEY }}
+        run: |
+          if [ -z "$SAM_API_KEY" ]; then
+            echo "SAM_API_KEY is not set — downloading the public Contract Opportunities CSV."
+            mkdir -p .cache
+            python3 -c "import find_opportunities as fo; print(fo.ensure_csv_extract())"
+            echo "SAM_CSV_PATH=$PWD/.cache/ContractOpportunitiesFullCSV.csv" >> "$GITHUB_ENV"
+          else
+            echo "SAM_API_KEY is set — searching the opportunities API."
+          fi
+
       # Both businesses live on the same registration but the work has nothing
       # in common, so each profile is searched separately and gets its own
       # scoring, threshold, state file, drafts folder and email digest.
@@ -98,13 +115,24 @@ jobs:
       # active_profiles until someone is ready to act on it. Its search
       # still runs when the lane is on, and its digest would still arrive.
       # Once that lane is turned back on, give it a --batch of its own.
+      #
+      # Packet folders need company.toml, which is gitignored and is not
+      # present on a public checkout. Without it the search still ranks
+      # notices and writes digests/; it does not invent offeror facts.
       - name: Search — services (professional / financial / construction)
         if: steps.gate.outputs.skip != 'true'
         env:
           SAM_API_KEY: ${{ secrets.SAM_API_KEY }}
           GMAIL_USER: ${{ secrets.GMAIL_USER }}
           GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
-        run: python3 find_opportunities.py --profile services --always-email --batch 2 --top 2 --posted-days 90
+        run: |
+          batch=2
+          if [ ! -f company.toml ]; then
+            echo "company.toml is not present — ranking notices, skipping packet build."
+            batch=0
+          fi
+          mkdir -p digests
+          python3 find_opportunities.py --profile services --always-email --batch "$batch" --top 2 --posted-days 90 --digest digests/latest-services.md
 
       - name: Search — industrial (waste / remediation / machinery)
         # Runs even if the first profile failed, so one failing search can't
@@ -114,7 +142,37 @@ jobs:
           SAM_API_KEY: ${{ secrets.SAM_API_KEY }}
           GMAIL_USER: ${{ secrets.GMAIL_USER }}
           GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
-        run: python3 find_opportunities.py --profile industrial --always-email --batch 0 --posted-days 90
+        run: |
+          mkdir -p digests
+          python3 find_opportunities.py --profile industrial --always-email --batch 0 --posted-days 90 --digest digests/latest-industrial.md
+
+      - name: Write the job summary
+        if: always() && steps.gate.outputs.skip != 'true'
+        env:
+          SAM_API_KEY: ${{ secrets.SAM_API_KEY }}
+          GMAIL_USER: ${{ secrets.GMAIL_USER }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+        run: |
+          {
+            echo "## Daily SAM.gov search"
+            echo
+            if [ -z "$SAM_API_KEY" ]; then
+              echo "SAM_API_KEY was not set. Results came from the public Contract Opportunities CSV extract."
+            else
+              echo "Search used the SAM.gov opportunities API."
+            fi
+            if [ -z "$GMAIL_USER" ] || [ -z "$GMAIL_APP_PASSWORD" ]; then
+              echo
+              echo "Email digest skipped: GMAIL_USER / GMAIL_APP_PASSWORD are not set."
+            fi
+            echo
+            for digest in digests/latest-services.md digests/latest-industrial.md; do
+              if [ -f "$digest" ]; then
+                cat "$digest"
+                echo
+              fi
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
 
       # GitHub switches off a scheduled workflow after 60 days with no
       # repository activity. Nothing would break loudly — the searches would
@@ -144,7 +202,11 @@ jobs:
           # `bash -e`, and `git add` on a path that does not exist yet
           # (no packets/ on the first run) would abort the whole step and
           # lose the heartbeat commit with it.
-          for path in state-*.sqlite3 drafts packets; do
+          #
+          # packets/, drafts/, and sqlite state stay gitignored: they can
+          # hold fact-bank values. The ranked digest is the public record
+          # of what the search found.
+          for path in digests state-*.sqlite3 drafts packets; do
             [ -e "$path" ] && git add -A "$path"
           done
           if git diff --cached --quiet; then
@@ -159,7 +221,9 @@ jobs:
               "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
               "$GITHUB_RUN_NUMBER" "$GITHUB_EVENT_NAME" "$results" \
               >> .log/daily-search.log
-            git add .log/daily-search.log
+            # .log/daily-search.log is tracked on purpose. git add without
+            # -f fails under bash -e when a parent directory is ignored.
+            git add -f .log/daily-search.log
           fi
 
           if git diff --cached --quiet; then
