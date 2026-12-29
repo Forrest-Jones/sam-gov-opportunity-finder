@@ -1,9 +1,9 @@
 # SAM.gov daily search — Financial, administrative & construction services
 
-- Date: 2026-12-27
+- Date: 2026-12-29
 - Source: public SAM.gov Contract Opportunities CSV extract (no API key)
-- Ranked notices: 499
-- New since last run: 499
+- Ranked notices: 476
+- New since last run: 476
 - Email sent: no
 
 ## Top 2
@@ -15,19 +15,19 @@
 - Set-aside: Small Business Set Aside - Total
 - Place: OKLAHOMA CITY, TX
 - Deadline: 2027-01-07
-- Score notes: set-aside (Small Business Set Aside - Total) — eligible, 11d to deadline, 1 keyword match, TX, solicitation open for bids
+- Score notes: set-aside (Small Business Set Aside - Total) — eligible, 9d to deadline, 1 keyword match, TX, solicitation open for bids
 - Link: https://sam.gov/workspace/contract/opp/7dfc269536ad418cb928a6939e4a3a81/view
 
 Contractor shall provide all plant, labor, materials and equipment necessary to fully meet all requirements of this Summary of Work, Construction Specifications, Construction Drawings and all other Contract Documents related to and/or titled: JCN 1703883. QNA ARSR. Repair Building and Exterior Items, Correct Water Damage and Prevent Water Intrusion, Morales (Hallettsville) TX. Project Identificati
 
-### [6] REPAIR OF HVAC TRAILERS
+### [6] IT CONTRACT AUDIT
 
-- Type: Combined Synopsis/Solicitation
-- NAICS: 811310  PSC: J041
+- Type: Solicitation
+- NAICS: 541611  PSC: R408
 - Set-aside: Small Business Set Aside - Total
-- Place: Panama City Beach, FL
-- Deadline: 2027-01-04
-- Score notes: set-aside (Small Business Set Aside - Total) — eligible, 8d to deadline, 2 keyword matches, solicitation open for bids, site visit or pre-bid conference
-- Link: https://sam.gov/workspace/contract/opp/4f4bb261ede14599866f0ee57a867505/view
+- Place: Fort Lee, VA
+- Deadline: 2027-01-19
+- Score notes: set-aside (Small Business Set Aside - Total) — eligible, 21d to deadline, 1 keyword match, solicitation open for bids
+- Link: https://sam.gov/workspace/contract/opp/b8cf73aaa41846ce924893f418ab2fe0/view
 
-The United States Coast Guard is accepting quotes from qualified individuals or firms to provide all labor, supplies, materials, equipment, supervision, licenses, to conduct repaires to four (4) HVAC trailers located at CG Station Panama City. Location of site is 1700 Thomas Dr. Panama City, FL. 32407-5898 Prior to submitting a quote, it is mandatory to examine the Statement of Work (SOW) to becom
+This acquisition is being conducted as a 100% Service-Disabled Veteran-Owned Small Business (SDVOSB) set-aside under North American Industry Classification System (NAICS) code 541611 (Administrative Management and General Management Consulting Services), with an applicable smallbusiness size standard of $34,000,000.00. Quotations must conform strictly to all terms, conditions, specifications, clau
